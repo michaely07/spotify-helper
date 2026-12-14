@@ -88,3 +88,9 @@ def test_writes_use_items_endpoint_and_batch_positions():
     c.add_uris("p", [f"u{i}" for i in range(150)], position=5)
     assert seen[0] == ("DELETE", "/v1/playlists/p/items", {"items": [{"uri": "u1"}]})
     assert [(m, body["position"], len(body["uris"])) for m, _, body in seen[1:]] == [("POST", 5, 100), ("POST", 105, 50)]
+
+
+def test_parse_track_reads_release_date():
+    raw = {**RAW_TRACK, "album": {**RAW_TRACK["album"], "release_date": "1981-12"}}
+    assert spotify_client.parse_track(raw).release_date == "1981-12"
+    assert spotify_client.parse_track(RAW_TRACK).release_date == ""

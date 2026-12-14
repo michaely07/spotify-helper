@@ -39,6 +39,7 @@ def parse_track(raw: dict | None) -> Track:
         duration_ms=raw.get("duration_ms") or 0,
         is_local=bool(raw.get("is_local")),
         image_url=images[-1]["url"] if images else None,  # smallest image
+        release_date=album.get("release_date") or "",
     )
 
 

@@ -16,6 +16,7 @@ class Track:
     duration_ms: int = 0
     is_local: bool = False
     image_url: str | None = None
+    release_date: str = ""  # raw Spotify album.release_date: "1981", "1981-12" or "1981-12-03"
 
     @property
     def available(self) -> bool:

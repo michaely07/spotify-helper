@@ -13,6 +13,8 @@ from .models import PlaylistItem, Track
 
 
 class Cache:
+    SCHEMA_VERSION = 2  # bump to discard cached playlist contents saved by older versions
+
     def __init__(self, path: str | Path):
         self._lock = threading.Lock()
         self._conn = connect(path)
@@ -25,6 +27,10 @@ class Cache:
                    kind TEXT NOT NULL, key TEXT NOT NULL, fetched_at TEXT NOT NULL, tags_json TEXT NOT NULL,
                    PRIMARY KEY (kind, key));"""
         )
+        if self._conn.execute("PRAGMA user_version").fetchone()[0] < self.SCHEMA_VERSION:
+            self._conn.execute("DELETE FROM playlist_items")
+            self._conn.execute(f"PRAGMA user_version = {self.SCHEMA_VERSION}")
+            self._conn.commit()
 
     def get_items(self, playlist_id: str, snapshot_id: str) -> list[PlaylistItem] | None:
         with self._lock:
