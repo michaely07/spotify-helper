@@ -11,6 +11,7 @@ A local web tool for tidying up Spotify playlists. It runs on your own computer,
 | **Overlap** | Shows a grid of how many tracks each pair of playlists shares. Click a number to see the tracks. |
 | **Merge** | Combines playlists into a new private one, without duplicates. |
 | **Move** | Adds tracks to one playlist and removes them from another in a single step. |
+| **Export** | Downloads a playlist, or all of them as a zip, as a CSV file you can open in Excel or Google Sheets. |
 | **Backups** | Saves each playlist automatically before any change. You can restore any backup. |
 
 Before anything changes in Spotify, you see a preview and have to confirm it.

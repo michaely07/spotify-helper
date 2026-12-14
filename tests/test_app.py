@@ -1,5 +1,7 @@
+import io
 import re
 import time
+import zipfile
 
 import pytest
 from fastapi.testclient import TestClient
@@ -252,3 +254,40 @@ def test_genre_scan_error_is_shown(tmp_path):
 def test_genres_page_explains_setup_without_lastfm_key(env):
     _, http = env
     assert "LASTFM_API_KEY" in http.get("/genres").text
+
+
+def test_export_route_downloads_csv(env):
+    fake, http = env
+    fake.put(playlist("p", "Mix"), [track("Song")])
+    r = http.get("/playlists/p/export")
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/csv")
+    assert "attachment" in r.headers["content-disposition"] and "Song" in r.content.decode("utf-8-sig")
+
+
+def test_export_route_non_ascii_name(env):
+    fake, http = env
+    fake.put(playlist("p", "Café/Mix"), [])
+    r = http.get("/playlists/p/export")
+    assert r.status_code == 200 and "filename*=UTF-8''Caf%C3%A9Mix" in r.headers["content-disposition"]
+
+
+def test_export_refuses_followed_playlist(env):
+    fake, http = env
+    fake.put(playlist("t", "Theirs", owner="someone"), [])
+    assert http.get("/playlists/t/export").status_code == 400
+
+
+def test_export_all_zips_editable_only(env):
+    fake, http = env
+    fake.put(playlist("a", "A"), [track()]); fake.put(playlist("b", "B"), [])
+    fake.put(playlist("t", "Theirs", owner="someone"), [])
+    r = http.get("/export-all")
+    names = zipfile.ZipFile(io.BytesIO(r.content)).namelist()
+    assert r.headers["content-type"] == "application/zip" and len(names) == 2 and not any("Theirs" in n for n in names)
+
+
+def test_home_has_export_links(env):
+    fake, http = env
+    fake.put(playlist("p", "Mix"), [])
+    page = http.get("/").text
+    assert 'href="/playlists/p/export"' in page and 'href="/export-all"' in page

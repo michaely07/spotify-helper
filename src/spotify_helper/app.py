@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import os
 from collections import Counter
+from datetime import date
 from pathlib import Path
 from typing import Annotated
+from urllib.parse import quote
 
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, Query, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.datastructures import FormData
@@ -18,6 +20,7 @@ from .apply import StalePlanError, apply_plan
 from .auth import Auth, NotLoggedIn
 from .backup import BackupStore
 from .cache import Cache
+from .export import export_filename, playlist_csv, zip_csvs
 from .features import new_plan_id
 from .features.dedupe import build_dedupe_plan, find_duplicates
 from .features.genre_split import build_genre_plan, default_name, summarize
@@ -164,6 +167,26 @@ def create_app(client=None, data_dir: str | Path | None = None, tag_source=None)
             auth.logout()
             lib().forget_user()
         return RedirectResponse("/", status_code=303)
+
+    # --- export ----------------------------------------------------------
+    def download(content: bytes, media_type: str, filename: str) -> Response:
+        ascii_name = filename.encode("ascii", "ignore").decode().replace('"', "")
+        disposition = f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8\'\'{quote(filename)}"
+        return Response(content, media_type=media_type, headers={"Content-Disposition": disposition})
+
+    @app.get("/playlists/{pid}/export")
+    def export_playlist(pid: str):
+        found = by_id([pid])
+        if not found:
+            raise UserFacingError("You can only export playlists you own or collaborate on.")
+        pl = found[0]
+        return download(playlist_csv(lib().items(pl)), "text/csv; charset=utf-8", export_filename(pl.name, date.today()))
+
+    @app.get("/export-all")
+    def export_all():
+        today = date.today()
+        files = [(export_filename(p.name, today), playlist_csv(lib().items(p))) for p in lib().editable_playlists()]
+        return download(zip_csvs(files), "application/zip", export_filename("Spotify playlists", today, "zip"))
 
     # --- plans (preview / apply) ----------------------------------------
     @app.get("/plans/{plan_id}")
