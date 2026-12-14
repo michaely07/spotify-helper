@@ -75,6 +75,7 @@ class PlaylistChange:
     remove: list[PlaylistItem] = field(default_factory=list)
     add: list[Track] = field(default_factory=list)  # appended at the end
     replace_with: list[Track] | None = None  # full replacement (used by restore)
+    new_order: list[PlaylistItem] | None = None  # every item in its new order, original positions kept (reorder)
 
 
 @dataclass
@@ -91,3 +92,4 @@ class ChangePlan:
     changes: list[PlaylistChange] = field(default_factory=list)
     creates: list[NewPlaylist] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
+    reshuffle: str | None = None  # playlist id when the plan came from the spread shuffle
