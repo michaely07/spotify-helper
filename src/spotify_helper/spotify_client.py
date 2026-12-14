@@ -134,6 +134,14 @@ class SpotifyClient:
         if len(uris) > BATCH:
             self.add_uris(pid, uris[BATCH:])
 
+    def reorder_items(self, pid: str, range_start: int, insert_before: int, range_length: int = 1,
+                      snapshot_id: str | None = None) -> str:
+        """Moves a block of items; insert_before is an index in the playlist as it is before the move."""
+        body: dict = {"range_start": range_start, "insert_before": insert_before, "range_length": range_length}
+        if snapshot_id is not None:
+            body["snapshot_id"] = snapshot_id
+        return self._request("PUT", f"/playlists/{pid}/items", json=body)["snapshot_id"]
+
     def create_playlist(self, name: str, description: str = "") -> Playlist:
         raw = self._request("POST", "/me/playlists", json={"name": name, "description": description, "public": False})
         return parse_playlist(raw)

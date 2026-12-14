@@ -1,6 +1,10 @@
 """In-memory stand-in for SpotifyClient that mimics the real API's write semantics."""
 
+from spotify_helper.features.reorder import Move, apply_moves
 from spotify_helper.models import Playlist, PlaylistItem, Track
+from spotify_helper.spotify_client import SpotifyError
+
+NEW_ADDED_AT = "2026-01-01T00:00:00Z"
 
 
 class FakeSpotifyClient:
@@ -8,7 +12,10 @@ class FakeSpotifyClient:
         self.user_id = user_id
         self.meta: dict[str, Playlist] = {}
         self.tracks: dict[str, list[Track]] = {}
+        self.added: dict[str, list[str]] = {}
         self.liked: list[Track] = []
+        self.fail_reorder_after: int | None = None
+        self._reorders_done = 0
         self.calls: list[tuple] = []
         self._version = 0
         self._frozen_list: list[Playlist] | None = None
@@ -17,6 +24,7 @@ class FakeSpotifyClient:
     def put(self, pl: Playlist, tracks: list[Track]) -> Playlist:
         self.meta[pl.id] = pl
         self.tracks[pl.id] = list(tracks)
+        self.added[pl.id] = [f"2024-01-01T00:00:{i:02d}Z" for i in range(len(tracks))]
         return self._touch(pl.id)
 
     def _touch(self, pid: str) -> Playlist:
@@ -46,7 +54,7 @@ class FakeSpotifyClient:
 
     def get_playlist_items(self, pid: str) -> list[PlaylistItem]:
         self.calls.append(("get_playlist_items", pid))
-        return [PlaylistItem(t, i, f"2024-01-01T00:00:{i:02d}Z") for i, t in enumerate(self.tracks[pid])]
+        return [PlaylistItem(t, i, self.added[pid][i]) for i, t in enumerate(self.tracks[pid])]
 
     def get_saved_tracks(self) -> list[Track]:
         return list(self.liked)
@@ -55,7 +63,9 @@ class FakeSpotifyClient:
         # Real API: removes EVERY occurrence of each URI.
         self.calls.append(("remove_uris", pid, list(uris)))
         gone = set(uris)
-        self.tracks[pid] = [t for t in self.tracks[pid] if t.uri not in gone]
+        keep = [i for i, t in enumerate(self.tracks[pid]) if t.uri not in gone]
+        self.added[pid] = [self.added[pid][i] for i in keep]
+        self.tracks[pid] = [self.tracks[pid][i] for i in keep]
         self._touch(pid)
 
     def add_uris(self, pid: str, uris: list[str], position: int | None = None) -> None:
@@ -64,14 +74,28 @@ class FakeSpotifyClient:
         lst = self.tracks[pid]
         if position is None:
             lst.extend(new)
+            self.added[pid].extend([NEW_ADDED_AT] * len(new))
         else:
             lst[position:position] = new
+            self.added[pid][position:position] = [NEW_ADDED_AT] * len(new)
         self._touch(pid)
 
     def replace_uris(self, pid: str, uris: list[str]) -> None:
         self.calls.append(("replace_uris", pid, list(uris)))
         self.tracks[pid] = [self._lookup(u) for u in uris]
+        self.added[pid] = [NEW_ADDED_AT] * len(uris)
         self._touch(pid)
+
+    def reorder_items(self, pid: str, range_start: int, insert_before: int, range_length: int = 1,
+                      snapshot_id: str | None = None) -> str:
+        self.calls.append(("reorder_items", pid, range_start, insert_before, range_length, snapshot_id))
+        if self.fail_reorder_after is not None and self._reorders_done >= self.fail_reorder_after:
+            raise SpotifyError(502, "boom")
+        moves = [Move(range_start, insert_before, range_length)]
+        self.tracks[pid] = apply_moves(self.tracks[pid], moves)
+        self.added[pid] = apply_moves(self.added[pid], moves)
+        self._reorders_done += 1
+        return self._touch(pid).snapshot_id
 
     def create_playlist(self, name: str, description: str = "") -> Playlist:
         self.calls.append(("create_playlist", name))

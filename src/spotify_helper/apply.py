@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Protocol
+from typing import Callable, Protocol
 
 from .backup import BackupStore
+from .features.reorder import plan_moves
 from .models import ChangePlan, Playlist, PlaylistItem
 
 
@@ -15,11 +16,19 @@ class PlaylistWriter(Protocol):
     def remove_uris(self, pid: str, uris: list[str]) -> None: ...
     def add_uris(self, pid: str, uris: list[str], position: int | None = None) -> None: ...
     def replace_uris(self, pid: str, uris: list[str]) -> None: ...
+    def reorder_items(self, pid: str, range_start: int, insert_before: int, range_length: int = 1,
+                      snapshot_id: str | None = None) -> str: ...
     def create_playlist(self, name: str, description: str = "") -> Playlist: ...
 
 
 class StalePlanError(Exception):
     """The playlist changed in Spotify after the plan was previewed."""
+
+
+class ReorderInterrupted(Exception):
+    def __init__(self, done: int, total: int, cause: Exception):
+        super().__init__(f"Stopped after {done} of {total} moves: {cause}. Nothing was removed; "
+                         "the playlist is partly sorted. Run Reorder again to finish.")
 
 
 @dataclass
@@ -57,7 +66,8 @@ def plan_removal(items: list[PlaylistItem], remove_positions: set[int]) -> tuple
     return delete, reinserts
 
 
-def apply_plan(plan: ChangePlan, client: PlaylistWriter, backups: BackupStore) -> ApplyResult:
+def apply_plan(plan: ChangePlan, client: PlaylistWriter, backups: BackupStore,
+               progress: Callable[[int, int], None] | None = None) -> ApplyResult:
     result = ApplyResult()
 
     # Phase 1: verify every playlist is unchanged and back it up. No writes until all pass.
@@ -73,7 +83,19 @@ def apply_plan(plan: ChangePlan, client: PlaylistWriter, backups: BackupStore) -
     # Phase 2: write.
     for change in plan.changes:
         pid = change.playlist.id
-        if change.replace_with is not None:
+        move_count = None
+        if change.new_order is not None:
+            moves = plan_moves([i.position for i in current_items[pid]], [i.position for i in change.new_order])
+            move_count = len(moves)
+            snap = change.playlist.snapshot_id
+            for done, m in enumerate(moves):
+                try:
+                    snap = client.reorder_items(pid, m.range_start, m.insert_before, m.range_length, snap)
+                except Exception as exc:
+                    raise ReorderInterrupted(done, len(moves), exc) from exc
+                if progress:
+                    progress(done + 1, len(moves))
+        elif change.replace_with is not None:
             uris = [t.uri for t in change.replace_with if t.available and not t.is_local]
             skipped = len(change.replace_with) - len(uris)
             client.replace_uris(pid, uris)
@@ -88,7 +110,7 @@ def apply_plan(plan: ChangePlan, client: PlaylistWriter, backups: BackupStore) -
                 client.add_uris(pid, uris, position=position)
         if change.add:
             client.add_uris(pid, [t.uri for t in change.add if t.available and not t.is_local])
-        result.messages.append(_summary(change))
+        result.messages.append(_summary(change, move_count))
         result.updated.append((change.playlist, client.get_playlist(pid)))
 
     for new in plan.creates:
@@ -101,8 +123,10 @@ def apply_plan(plan: ChangePlan, client: PlaylistWriter, backups: BackupStore) -
     return result
 
 
-def _summary(change) -> str:
+def _summary(change, move_count: int | None = None) -> str:
     name = change.playlist.name
+    if move_count is not None:
+        return f"“{name}”: reordered ({move_count} move{'s' if move_count != 1 else ''})."
     if change.replace_with is not None:
         return f"Restored “{name}” to {len(change.replace_with)} tracks."
     parts = []

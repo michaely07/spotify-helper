@@ -94,3 +94,13 @@ def test_parse_track_reads_release_date():
     raw = {**RAW_TRACK, "album": {**RAW_TRACK["album"], "release_date": "1981-12"}}
     assert spotify_client.parse_track(raw).release_date == "1981-12"
     assert spotify_client.parse_track(RAW_TRACK).release_date == ""
+
+
+def test_reorder_items_sends_body_and_returns_snapshot():
+    seen = {}
+    def handler(req):
+        seen["method"], seen["path"], seen["body"] = req.method, req.url.path, json.loads(req.content)
+        return httpx.Response(200, json={"snapshot_id": "s2"})
+    assert make_client(handler).reorder_items("p", 3, 0, 2, "s1") == "s2"
+    assert seen == {"method": "PUT", "path": "/v1/playlists/p/items",
+                    "body": {"range_start": 3, "insert_before": 0, "range_length": 2, "snapshot_id": "s1"}}
