@@ -161,3 +161,19 @@ def test_apply_reorder_interrupted_reports_progress(backups):
         apply_plan(ChangePlan(id="x", title="t", changes=[PlaylistChange(pl, new_order=before[::-1])]), fake, backups)
     assert sum(1 for c in fake.calls if c[0] == "reorder_items") == 2   # one success, one failure, then stop
     assert len(backups.list()) == 1 and sorted(fake.uris("p")) == sorted(t.uri for t in ts)
+
+
+def test_apply_reorder_reports_mismatch_after_moves(backups):
+    class Racy(FakeSpotifyClient):
+        def reorder_items(self, pid, *args, **kw):
+            snap = super().reorder_items(pid, *args, **kw)
+            if self._reorders_done == 2:  # last move: someone adds a track meanwhile
+                self.add_uris(pid, ["spotify:track:extra"])
+                snap = self.meta[pid].snapshot_id
+            return snap
+
+    fake = Racy(); ts = [track(str(i)) for i in range(4)]
+    pl = fake.put(playlist("p"), ts); before = fake.get_playlist_items("p")
+    result = apply_plan(ChangePlan(id="x", title="t", changes=[PlaylistChange(pl, new_order=before[::-1])]), fake, backups)
+    assert any("didn't come out exactly as previewed" in m for m in result.messages)
+    assert not any(": reordered (" in m for m in result.messages)

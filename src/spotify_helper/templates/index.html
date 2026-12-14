@@ -3,7 +3,7 @@
 <div class="group-head">
   <div><h1>Your playlists</h1><p class="sub">{{ editable|length }} you can edit{% if others %} · {{ others|length }} followed{% endif %}</p></div>
   <div>
-    <a class="btn secondary" href="/export-all" download>Export all</a>
+    <a class="btn secondary" href="/export-all">Export all</a>
     <form method="post" action="/logout" style="display:inline"><button class="btn secondary">Log out</button></form>
   </div>
 </div>
@@ -18,7 +18,7 @@
         <a href="/dedupe/{{ p.id }}" data-modal>Find duplicates</a>
         <a href="/genres?big={{ p.id }}" data-modal>Split by genre</a>
         <a href="/reorder/{{ p.id }}" data-modal>Reorder</a>
-        <a href="/playlists/{{ p.id }}/export" download>Export CSV</a>
+        <a href="/playlists/{{ p.id }}/export">Export CSV</a>
       </div>
     </div>
   </div>

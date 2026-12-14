@@ -353,3 +353,28 @@ def test_home_has_reorder_link(env):
     fake, http = env
     fake.put(playlist("p", "Mix"), [])
     assert 'href="/reorder/p" data-modal' in http.get("/").text
+
+
+def test_reorder_job_updates_library_without_viewing_result(env):
+    fake, http = env
+    b, a = track("b", ("B",)), track("a", ("A",))
+    pl = fake.put(playlist("p", "Mix"), [b, a])
+    fake.lag_playlist_list()
+    resp = http.post("/reorder/p", data={"snapshot_id": pl.snapshot_id, "sort": "artist"})
+    plan_id = _plan_id(resp)
+    assert http.post(f"/plans/{plan_id}/apply", follow_redirects=False).status_code == 303
+    deadline = time.time() + 5
+    seen = None
+    while time.time() < deadline:
+        seen = re.search(r'name="snapshot_id" value="([^"]*)"', http.get("/reorder/p").text).group(1)
+        if seen == fake.meta["p"].snapshot_id:
+            break
+        time.sleep(0.05)
+    assert seen == fake.meta["p"].snapshot_id
+
+
+def test_export_route_emoji_only_name(env):
+    fake, http = env
+    fake.put(playlist("p", "\U0001F3A7\U0001F3A7"), [])
+    cd = http.get("/playlists/p/export").headers["content-disposition"]
+    assert 'filename="playlist ' in cd and "filename*=UTF-8''%F0%9F%8E%A7%F0%9F%8E%A7" in cd

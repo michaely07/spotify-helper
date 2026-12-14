@@ -40,3 +40,13 @@ def test_export_filename_keeps_unicode_and_falls_back():
 def test_zip_csvs_dedupes_names():
     z = zipfile.ZipFile(io.BytesIO(zip_csvs([("Mix.csv", b"a"), ("Mix.csv", b"b")])))
     assert z.namelist() == ["Mix.csv", "Mix (2).csv"] and z.read("Mix (2).csv") == b"b"
+
+
+def test_zip_csvs_avoids_generated_name_clash():
+    z = zipfile.ZipFile(io.BytesIO(zip_csvs([("Mix.csv", b"a"), ("Mix (2).csv", b"b"), ("Mix.csv", b"c")])))
+    assert z.namelist() == ["Mix.csv", "Mix (2).csv", "Mix (3).csv"]
+
+
+def test_zip_csvs_case_insensitive():
+    z = zipfile.ZipFile(io.BytesIO(zip_csvs([("Chill.csv", b"a"), ("chill.csv", b"b")])))
+    assert z.namelist() == ["Chill.csv", "chill (2).csv"]

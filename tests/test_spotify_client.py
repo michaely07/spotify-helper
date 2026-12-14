@@ -104,3 +104,13 @@ def test_reorder_items_sends_body_and_returns_snapshot():
     assert make_client(handler).reorder_items("p", 3, 0, 2, "s1") == "s2"
     assert seen == {"method": "PUT", "path": "/v1/playlists/p/items",
                     "body": {"range_start": 3, "insert_before": 0, "range_length": 2, "snapshot_id": "s1"}}
+
+
+def test_reorder_items_does_not_retry_server_errors():
+    count = []
+    def handler(req):
+        count.append(1)
+        return httpx.Response(502, json={"error": {"message": "bad gateway"}})
+    with pytest.raises(SpotifyError):
+        make_client(handler).reorder_items("p", 3, 0, 2, "s1")
+    assert len(count) == 1

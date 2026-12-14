@@ -49,12 +49,16 @@ def export_filename(name: str, today: date, ext: str = "csv") -> str:
 def zip_csvs(files: list[tuple[str, bytes]]) -> bytes:
     """Zip the files; a repeated name `X.csv` becomes `X (2).csv`, `X (3).csv`, ..."""
     buf = io.BytesIO()
-    seen: dict[str, int] = {}
+    used: set[str] = set()  # casefolded, since Windows treats "Chill" and "chill" as the same file
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         for name, data in files:
-            seen[name] = seen.get(name, 0) + 1
-            if seen[name] > 1:
-                stem, dot, ext = name.rpartition(".")
-                name = f"{stem} ({seen[name]}).{ext}" if dot else f"{name} ({seen[name]})"
-            z.writestr(name, data)
+            stem, dot, ext = name.rpartition(".")
+            if not dot:
+                stem, ext = name, ""
+            candidate, n = name, 1
+            while candidate.casefold() in used:
+                n += 1
+                candidate = f"{stem} ({n}).{ext}" if dot else f"{stem} ({n})"
+            used.add(candidate.casefold())
+            z.writestr(candidate, data)
     return buf.getvalue()

@@ -71,7 +71,7 @@ class SpotifyClient:
         self._http = http or httpx.Client(timeout=30)
 
     # --- plumbing ---------------------------------------------------------
-    def _request(self, method: str, url: str, **kwargs) -> dict:
+    def _request(self, method: str, url: str, *, retry_server_errors: bool = True, **kwargs) -> dict:
         if not url.startswith("http"):
             url = API + url
         for attempt in range(6):
@@ -79,7 +79,7 @@ class SpotifyClient:
             if resp.status_code == 429:
                 time.sleep(min(int(resp.headers.get("Retry-After", "1")), 30) + 0.5)
                 continue
-            if resp.status_code >= 500 and attempt < 3:
+            if resp.status_code >= 500 and retry_server_errors and attempt < 3:
                 time.sleep(2 ** attempt)
                 continue
             if resp.status_code >= 400:
@@ -136,11 +136,14 @@ class SpotifyClient:
 
     def reorder_items(self, pid: str, range_start: int, insert_before: int, range_length: int = 1,
                       snapshot_id: str | None = None) -> str:
-        """Moves a block of items; insert_before is an index in the playlist as it is before the move."""
+        """Moves a block of items; insert_before is an index in the playlist as it is before the move.
+
+        A 5xx is not retried: the move may have been applied, and repeating it would shuffle the wrong items.
+        """
         body: dict = {"range_start": range_start, "insert_before": insert_before, "range_length": range_length}
         if snapshot_id is not None:
             body["snapshot_id"] = snapshot_id
-        return self._request("PUT", f"/playlists/{pid}/items", json=body)["snapshot_id"]
+        return self._request("PUT", f"/playlists/{pid}/items", retry_server_errors=False, json=body)["snapshot_id"]
 
     def create_playlist(self, name: str, description: str = "") -> Playlist:
         raw = self._request("POST", "/me/playlists", json={"name": name, "description": description, "public": False})

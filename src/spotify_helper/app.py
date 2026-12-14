@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import random
+import re
 from collections import Counter
 from datetime import date
 from pathlib import Path
@@ -83,7 +84,6 @@ def create_app(client=None, data_dir: str | Path | None = None, tag_source=None)
     backups = BackupStore(data_dir / "spotify_helper.db")
     plans: dict[str, ChangePlan] = {}
     job_plans: dict[str, ChangePlan] = {}  # apply job id -> the plan it is applying, for the result page
-    remembered_jobs: set[str] = set()  # apply jobs whose results were already written to the local cache
 
     app = FastAPI(title="Spotify Helper")
     app.mount("/static", StaticFiles(directory=PKG / "static"), name="static")
@@ -174,7 +174,11 @@ def create_app(client=None, data_dir: str | Path | None = None, tag_source=None)
 
     # --- export ----------------------------------------------------------
     def download(content: bytes, media_type: str, filename: str) -> Response:
-        ascii_name = filename.encode("ascii", "ignore").decode().replace('"', "")
+        stem, dot, ext = filename.rpartition(".")
+        ascii_stem = " ".join(stem.encode("ascii", "ignore").decode().replace('"', "").split())
+        if not ascii_stem or re.fullmatch(r"\d{4}-\d{2}-\d{2}", ascii_stem):  # nothing left of the name but the date
+            ascii_stem = f"playlist {ascii_stem}".strip()
+        ascii_name = f"{ascii_stem}{dot}{ext}"
         disposition = f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8\'\'{quote(filename)}"
         return Response(content, media_type=media_type, headers={"Content-Disposition": disposition})
 
@@ -204,20 +208,28 @@ def create_app(client=None, data_dir: str | Path | None = None, tag_source=None)
         return render(request, "result.html", plan=plan, result=result, created=bool(result.created),
                       totals={after.id: after.total for _, after in result.updated})
 
+    def remember(result) -> None:
+        for before, after in result.updated:
+            lib().remember_write(before, after)
+        for created in result.created:
+            lib().remember_write(None, created)
+
     @app.post("/plans/{plan_id}/apply")
     def plan_apply(request: Request, plan_id: str):
         plan = plans.pop(plan_id, None)
         if plan is None:
             raise UserFacingError("That preview has expired or was already applied.")
         if any(c.new_order is not None for c in plan.changes):  # many API calls: run in the background
-            job_id = jobs.start(plan.title, lambda progress: apply_plan(plan, lib().client, backups, progress))
+            def run(progress):
+                result = apply_plan(plan, lib().client, backups, progress)
+                remember(result)
+                return result
+
+            job_id = jobs.start(plan.title, run)
             job_plans[job_id] = plan
             return RedirectResponse(f"/plans/jobs/{job_id}", status_code=303)
         result = apply_plan(plan, lib().client, backups)
-        for before, after in result.updated:
-            lib().remember_write(before, after)
-        for created in result.created:
-            lib().remember_write(None, created)
+        remember(result)
         return render_result(request, plan, result)
 
     @app.get("/plans/jobs/{job_id}")
@@ -229,14 +241,7 @@ def create_app(client=None, data_dir: str | Path | None = None, tag_source=None)
             return render(request, "apply_progress.html", job=job)
         if job.error:
             raise UserFacingError(job.error)
-        result = job.result
-        if job_id not in remembered_jobs:
-            remembered_jobs.add(job_id)
-            for before, after in result.updated:
-                lib().remember_write(before, after)
-            for created in result.created:
-                lib().remember_write(None, created)
-        return render_result(request, job_plans[job_id], result)
+        return render_result(request, job_plans[job_id], job.result)
 
     # --- reorder ---------------------------------------------------------
     @app.get("/reorder/{pid}")

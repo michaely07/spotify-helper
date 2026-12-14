@@ -110,7 +110,13 @@ def apply_plan(plan: ChangePlan, client: PlaylistWriter, backups: BackupStore,
                 client.add_uris(pid, uris, position=position)
         if change.add:
             client.add_uris(pid, [t.uri for t in change.add if t.available and not t.is_local])
-        result.messages.append(_summary(change, move_count))
+        if change.new_order is not None and [i.track.uri for i in client.get_playlist_items(pid)] != \
+                [i.track.uri for i in change.new_order]:
+            result.messages.append(f"“{change.playlist.name}”: the order didn't come out exactly as previewed (the "
+                                   "playlist may have been edited in Spotify while it was being reordered). "
+                                   "Run Reorder again to finish.")
+        else:
+            result.messages.append(_summary(change, move_count))
         result.updated.append((change.playlist, client.get_playlist(pid)))
 
     for new in plan.creates:

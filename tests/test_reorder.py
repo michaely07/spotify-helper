@@ -97,3 +97,13 @@ def test_build_plan_has_new_order_and_move_note():
 def test_unknown_sort_rejected():
     with pytest.raises(ValueError):
         sort_items([], "nope", random.Random(0))
+
+
+def test_album_sort_casefolded_and_stable():
+    a = items(track("x", album_name="beta"), track("y", album_name="Alpha"), track("z", album_name="Beta"))
+    assert [i.position for i in sort_items(a, "album", random.Random(0))] == [1, 0, 2]
+
+
+def test_title_sort_casefolded_and_stable():
+    a = items(track("beta"), track("Alpha"), track("Beta"))
+    assert [i.position for i in sort_items(a, "title", random.Random(0))] == [1, 0, 2]
