@@ -22,7 +22,12 @@
       {% for t in c.add %}<tr><td>{{ track_cell(t) }}</td></tr>{% endfor %}
     </tbody></table></div>
   {% endif %}
-  {% if c.replace_with is none and not c.remove and not c.add %}<p class="muted">No changes.</p>{% endif %}
+  {% if c.new_order is not none %}{% set ns.count = ns.count + 1 %}
+    <div class="table-wrap"><table><tbody>
+      {% for i in c.new_order %}<tr><td class="muted">{{ loop.index }}</td><td>{{ track_cell(i.track) }}</td><td class="muted">{% if loop.index0 != i.position %}was #{{ i.position + 1 }}{% endif %}</td></tr>{% endfor %}
+    </tbody></table></div>
+  {% endif %}
+  {% if c.replace_with is none and not c.remove and not c.add and c.new_order is none %}<p class="muted">No changes.</p>{% endif %}
 {% endfor %}
 {% for new in plan.creates %}{% set ns.count = ns.count + 1 %}
   <h2>New playlist “{{ new.name }}”</h2>
@@ -35,4 +40,11 @@
   <button class="btn" {% if ns.count == 0 %}disabled{% endif %}>Apply in Spotify</button>
   <a class="btn secondary" href="/" data-back>Back</a>
 </form>
+{% if plan.reshuffle %}
+<form method="post" action="/reorder/{{ plan.reshuffle }}" class="actions">
+  {% if plan.changes %}<input type="hidden" name="snapshot_id" value="{{ plan.changes[0].playlist.snapshot_id }}">{% endif %}
+  <input type="hidden" name="sort" value="spread">
+  <button class="btn secondary">Reshuffle</button>
+</form>
+{% endif %}
 {% endblock %}

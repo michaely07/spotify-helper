@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import random
 from collections import Counter
 from datetime import date
 from pathlib import Path
@@ -26,6 +27,7 @@ from .features.dedupe import build_dedupe_plan, find_duplicates
 from .features.genre_split import build_genre_plan, default_name, summarize
 from .features.merge_move import build_merge_plan, build_move_plan
 from .features.orphans import find_orphans
+from .features.reorder import SORTS, build_reorder_plan
 from .features.overlap import overlap_matrix, shared_tracks
 from .features.split import analyze_split, build_split_plan
 from .genres import GenreTagger
@@ -80,6 +82,8 @@ def create_app(client=None, data_dir: str | Path | None = None, tag_source=None)
     jobs = Jobs()
     backups = BackupStore(data_dir / "spotify_helper.db")
     plans: dict[str, ChangePlan] = {}
+    job_plans: dict[str, ChangePlan] = {}  # apply job id -> the plan it is applying, for the result page
+    remembered_jobs: set[str] = set()  # apply jobs whose results were already written to the local cache
 
     app = FastAPI(title="Spotify Helper")
     app.mount("/static", StaticFiles(directory=PKG / "static"), name="static")
@@ -196,18 +200,59 @@ def create_app(client=None, data_dir: str | Path | None = None, tag_source=None)
             raise UserFacingError("That preview has expired (the app may have restarted). Please start again.")
         return render(request, "plan.html", plan=plan)
 
+    def render_result(request: Request, plan: ChangePlan, result):
+        return render(request, "result.html", plan=plan, result=result, created=bool(result.created),
+                      totals={after.id: after.total for _, after in result.updated})
+
     @app.post("/plans/{plan_id}/apply")
     def plan_apply(request: Request, plan_id: str):
         plan = plans.pop(plan_id, None)
         if plan is None:
             raise UserFacingError("That preview has expired or was already applied.")
+        if any(c.new_order is not None for c in plan.changes):  # many API calls: run in the background
+            job_id = jobs.start(plan.title, lambda progress: apply_plan(plan, lib().client, backups, progress))
+            job_plans[job_id] = plan
+            return RedirectResponse(f"/plans/jobs/{job_id}", status_code=303)
         result = apply_plan(plan, lib().client, backups)
         for before, after in result.updated:
             lib().remember_write(before, after)
         for created in result.created:
             lib().remember_write(None, created)
-        return render(request, "result.html", plan=plan, result=result, created=bool(result.created),
-                      totals={after.id: after.total for _, after in result.updated})
+        return render_result(request, plan, result)
+
+    @app.get("/plans/jobs/{job_id}")
+    def plan_job(request: Request, job_id: str):
+        job = jobs.get(job_id)
+        if job is None:
+            raise UserFacingError("That change has expired (the app may have restarted).")
+        if not job.finished:
+            return render(request, "apply_progress.html", job=job)
+        if job.error:
+            raise UserFacingError(job.error)
+        result = job.result
+        if job_id not in remembered_jobs:
+            remembered_jobs.add(job_id)
+            for before, after in result.updated:
+                lib().remember_write(before, after)
+            for created in result.created:
+                lib().remember_write(None, created)
+        return render_result(request, job_plans[job_id], result)
+
+    # --- reorder ---------------------------------------------------------
+    @app.get("/reorder/{pid}")
+    def reorder_page(request: Request, pid: str):
+        found = by_id([pid])
+        if not found:
+            raise UserFacingError("You can only reorder playlists you own or collaborate on.")
+        return render(request, "reorder.html", playlist=found[0], sorts=SORTS)
+
+    @app.post("/reorder/{pid}")
+    def reorder_submit(pid: str, form: Form):
+        pl = fresh(pid, form.get("snapshot_id"))
+        key = form.get("sort", "")
+        if key not in SORTS:
+            raise UserFacingError("Pick a sort.")
+        return store_plan(build_reorder_plan(pl, lib().items(pl), key, random.Random()))
 
     # --- dedupe ----------------------------------------------------------
     @app.get("/dedupe/{pid}")

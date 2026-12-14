@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block head %}<meta http-equiv="refresh" content="1">{% endblock %}
+{% block content %}
+<h1>Reordering…</h1>
+<div data-poll="/plans/jobs/{{ job.id }}"></div>
+<progress class="scan" max="{{ job.total or 1 }}" value="{{ job.done }}"></progress>
+<p class="muted">{% if job.total %}{{ job.done }} of {{ job.total }} moves{% else %}Checking the playlist and backing it up…{% endif %}</p>
+<p class="muted">Keep this open until it finishes.</p>
+{% endblock %}

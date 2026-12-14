@@ -291,3 +291,65 @@ def test_home_has_export_links(env):
     fake.put(playlist("p", "Mix"), [])
     page = http.get("/").text
     assert 'href="/playlists/p/export"' in page and 'href="/export-all"' in page
+
+
+def _wait_for_job(http, url):
+    """Poll a job page until it no longer auto-refreshes; return the final page text."""
+    resp = http.get(url)
+    deadline = time.time() + 5
+    while "data-poll" in resp.text and time.time() < deadline:
+        time.sleep(0.05)
+        resp = http.get(url)
+    return resp.text
+
+
+def test_reorder_flow_end_to_end(env):
+    fake, http = env
+    b, a = track("b", ("B",)), track("a", ("A",))
+    pl = fake.put(playlist("p", "Mix"), [b, a])
+    page = http.get("/reorder/p").text
+    assert "Artist A–Z" in page and "Shuffle, spread out" in page
+    resp = http.post("/reorder/p", data={"snapshot_id": pl.snapshot_id, "sort": "artist"})
+    plan_id = _plan_id(resp)
+    assert "1 song will move" in resp.text and "was #2" in resp.text
+    started = http.post(f"/plans/{plan_id}/apply")
+    done = _wait_for_job(http, str(started.url))
+    assert "Done" in done and "reordered" in done
+    assert fake.uris("p") == [a.uri, b.uri] and "Mix" in http.get("/backups").text
+
+
+def test_reorder_already_sorted_disables_apply(env):
+    fake, http = env
+    pl = fake.put(playlist("p", "Mix"), [track("a", ("A",)), track("b", ("B",))])
+    resp = http.post("/reorder/p", data={"snapshot_id": pl.snapshot_id, "sort": "artist"})
+    assert "already in this order" in resp.text and re.search(r"<button class=\"btn\"\s+disabled", resp.text)
+
+
+def test_reorder_spread_preview_has_reshuffle(env):
+    fake, http = env
+    pl = fake.put(playlist("p", "Mix"), [track(str(i), (a,)) for i, a in enumerate("AABBC")])
+    resp = http.post("/reorder/p", data={"snapshot_id": pl.snapshot_id, "sort": "spread"})
+    assert "Reshuffle" in resp.text and 'action="/reorder/p"' in resp.text
+
+
+def test_reorder_stale_preview_makes_no_moves(env):
+    fake, http = env
+    pl = fake.put(playlist("p", "Mix"), [track("b", ("B",)), track("a", ("A",))])
+    plan_id = _plan_id(http.post("/reorder/p", data={"snapshot_id": pl.snapshot_id, "sort": "artist"}))
+    fake.add_uris("p", [track("c").uri])
+    done = _wait_for_job(http, str(http.post(f"/plans/{plan_id}/apply").url))
+    assert "changed in Spotify" in done and not any(c[0] == "reorder_items" for c in fake.calls)
+
+
+def test_reorder_rejects_unknown_sort_and_followed(env):
+    fake, http = env
+    pl = fake.put(playlist("p", "Mix"), [track()])
+    fake.put(playlist("t", "Theirs", owner="someone"), [])
+    assert http.post("/reorder/p", data={"snapshot_id": pl.snapshot_id, "sort": "nope"}).status_code == 400
+    assert http.get("/reorder/t").status_code == 400
+
+
+def test_home_has_reorder_link(env):
+    fake, http = env
+    fake.put(playlist("p", "Mix"), [])
+    assert 'href="/reorder/p" data-modal' in http.get("/").text

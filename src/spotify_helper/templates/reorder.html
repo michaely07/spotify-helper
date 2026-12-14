@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Reorder “{{ playlist.name }}”</h1>
+<p class="sub">{{ playlist.total }} tracks. Pick how to sort them.</p>
+<form method="post">
+  <input type="hidden" name="snapshot_id" value="{{ playlist.snapshot_id }}">
+  <div class="checklist">
+    {% for key, label in sorts.items() %}
+    <label><input type="radio" name="sort" value="{{ key }}" {% if loop.first %}checked{% endif %}> {{ label }}</label>
+    {% endfor %}
+  </div>
+  <p class="muted">Changes the playlist's real order, which is what people see on your profile. Every song keeps its date added. You'll see a preview first.</p>
+  <div class="actions"><button class="btn">Preview</button><a class="btn secondary" href="/" data-close>Cancel</a></div>
+</form>
+{% endblock %}

@@ -12,6 +12,7 @@ A local web tool for tidying up Spotify playlists. It runs on your own computer,
 | **Merge** | Combines playlists into a new private one, without duplicates. |
 | **Move** | Adds tracks to one playlist and removes them from another in a single step. |
 | **Export** | Downloads a playlist, or all of them as a zip, as a CSV file you can open in Excel or Google Sheets. |
+| **Reorder** | Sorts a playlist's real order — by artist, album, title, release date, date added, or a shuffle that spreads out artists. Every song keeps its date added; big reshuffles take a few minutes. |
 | **Backups** | Saves each playlist automatically before any change. You can restore any backup. |
 
 Before anything changes in Spotify, you see a preview and have to confirm it.
